@@ -57,6 +57,7 @@ nix32_test: nix32_lib
 	cc -m32 tests/inline_hook.c $(FLH_SRCS) $(FLH_INCLUDES) $(LIB_PATH) $(FLH_FLAGS) -o $(BUILD_PATH)/test.elf
 	cc -m32 tests/import_table_hook.c $(FLH_SRCS) $(FLH_INCLUDES) $(LIB_PATH) $(FLH_FLAGS) -o $(BUILD_PATH)/test_iat.elf
 	cc -m32 tests/dynamic_library.c $(FLH_INCLUDES) -ldl -o $(BUILD_PATH)/test_library.elf
+	cc -m32 tests/pic_thunk_hook.c $(FLH_SRCS) $(FLH_INCLUDES) $(LIB_PATH) $(FLH_FLAGS) -o $(BUILD_PATH)/test_pic_thunk.elf
 ## -- 64bit
 nix64_lib:
 	mkdir -p $(BUILD_PATH)
