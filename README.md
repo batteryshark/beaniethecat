@@ -75,6 +75,7 @@ Linux x86:
 make nix32_test
 ./build/nix32/test.elf
 ./build/nix32/test_iat.elf
+./build/nix32/test_pic_thunk.elf
 cd build/nix32 && ./test_library.elf
 ```
 

@@ -8,6 +8,19 @@
 
 // Thanks to http://kylehalladay.com/blog/2020/11/13/Hooking-By-Example.html for the inspiration on this.
 
+#ifndef __x86_64__
+// If code at address is a PC thunk (mov (%esp),%reg; ret), return the
+// register's number (0 = eax ... 7 = edi), else -1.
+static int flh_pc_thunk_register(const void* address){
+    const unsigned char* code = (const unsigned char*)address;
+    if (code[0] != 0x8B || code[2] != 0x24 || code[3] != 0xC3) {return -1;}
+    // ModRM mod=00 rm=100 (SIB follows); SIB 0x24 is [esp]. reg=esp is not a thunk.
+    if ((code[1] & 0xC7) != 0x04) {return -1;}
+    int reg = (code[1] >> 3) & 7;
+    return (reg == 4) ? -1 : reg;
+}
+#endif
+
 int flh_sanitize_original_bytes(void* original_address,void* sanitized_code_address, unsigned int code_size){
     csh cs_handle;
 
@@ -74,6 +87,34 @@ int flh_sanitize_original_bytes(void* original_address,void* sanitized_code_addr
             }
 
             void* absolute_destination_address = (unsigned char*)original_address + instructions[i].detail->x86.operands[0].imm;
+
+            #ifndef __x86_64__
+            // i386 PIC code reads its own address with a call. Relocating that
+            // call is not enough: it would yield the trampoline's address, and
+            // the function would compute its GOT from the wrong place. Replace
+            // the call with an instruction of the same length that gives the
+            // value the original call would have produced.
+            if (instructions[i].id == X86_INS_CALL && instructions[i].size == 5) {
+                unsigned char* copied = (unsigned char*)sanitized_code_address + instruction_offset;
+                uint32_t original_return_address = (uint32_t)(uintptr_t)original_address + instruction_offset + 5u;
+                int pc_register = flh_pc_thunk_register(absolute_destination_address);
+                if (pc_register >= 0) {
+                    // call __x86.get_pc_thunk.<reg>  ->  mov $<return address>,%reg
+                    copied[0] = (unsigned char)(0xB8 + pc_register);
+                    memcpy(copied + 1, &original_return_address, sizeof(original_return_address));
+                    instruction_offset += instructions[i].size;
+                    continue;
+                }
+                if ((uintptr_t)absolute_destination_address == original_return_address) {
+                    // call 1f; 1: pop %reg  ->  push $<return address>
+                    copied[0] = 0x68;
+                    memcpy(copied + 1, &original_return_address, sizeof(original_return_address));
+                    instruction_offset += instructions[i].size;
+                    continue;
+                }
+            }
+            #endif
+
             void* post_instruction_address = (unsigned char*)sanitized_code_address + (instruction_offset + instructions[i].size);
             intptr_t offset_difference = (uintptr_t)absolute_destination_address - (uintptr_t)post_instruction_address;
 
